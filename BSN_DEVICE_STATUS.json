@@ -1,0 +1,285 @@
+{
+  "name": "BSN DEVICE STATUS",
+  "nodes": [
+    {
+      "parameters": {
+        "maxItems": 10
+      },
+      "id": "138d5a6d-ad46-41e6-a839-8542f50cf417",
+      "name": "Limit to 10 (TEST)",
+      "type": "n8n-nodes-base.limit",
+      "typeVersion": 1,
+      "position": [
+        4272,
+        688
+      ],
+      "disabled": true
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://auth.bsn.cloud/realms/bsncloud/protocol/openid-connect/token",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "form-urlencoded",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "grant_type",
+              "value": "client_credentials"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "49748e31-e24d-40a0-ae05-b36717ea73c1",
+      "name": "Get BSN Token1",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3408,
+        688
+      ],
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "os96MpDrMA1Up6kk",
+          "name": "Unnamed credential"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "PUT",
+        "url": "https://api.bsn.cloud/2022/06/REST/self/session/network",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $('Get BSN Token1').item.json.access_token }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\n  \"name\": \"LOVESAC\"\n}",
+        "options": {}
+      },
+      "id": "8fda4427-83d2-4845-9609-48ce4e0baded",
+      "name": "Select Network1",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3600,
+        688
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://api.bsn.cloud/2022/06/REST/devices",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $('Get BSN Token1').item.json.access_token }}"
+            },
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {
+          "pagination": {
+            "pagination": {
+              "paginationMode": "responseContainsNextURL",
+              "nextURL": "={{'https://api.bsn.cloud/2022/06/REST/devices?marker=' + $response.body.nextMarker}}",
+              "paginationCompleteWhen": "other",
+              "completeExpression": "={{$response.body.isTruncated === false}}",
+              "limitPagesFetched": true,
+              "maxRequests": 20
+            }
+          }
+        }
+      },
+      "id": "428d19c6-8020-4989-b5d7-238d0c3911e2",
+      "name": "Get Device Statuses",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3840,
+        688
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\n\nconst DISABLED_GROUP = 'Disabled Players';\n\nconst allDevices = items.flatMap(item => {\n  const data = item.json;\n  if (Array.isArray(data)) {\n    return data.flatMap(d => d.items || []);\n  }\n  if (data.items && Array.isArray(data.items)) {\n    return data.items;\n  }\n  return [data];\n});\n\n// Filter out devices in the Disabled Players group\n// Checks both settings.group and status.group since BSN can differ between the two\nconst activeDevices = allDevices.filter(device => {\n  const settingsGroup = device.settings?.group?.name || '';\n  const statusGroup = device.status?.group?.name || '';\n  return settingsGroup !== DISABLED_GROUP && statusGroup !== DISABLED_GROUP;\n});\n\nfunction mapDevice(device) {\n  const settings = device.settings || {};\n  const status = device.status || {};\n  const firmware = status.firmware || {};\n  const network = status.network || {};\n  const interfaces = network.interfaces || [];\n  const firstInterface = interfaces[0] || {};\n  const rawIp = firstInterface.ip?.[0] || '';\n  const ipAddress = rawIp.includes('/') ? rawIp.split('/')[0] : rawIp;\n  return {\n    json: {\n      deviceId: device.serial,\n      message: {\n        messageType: 'statistic',\n        statisticType: 'device.attributes',\n        data: {\n          name: settings.name || '',\n          serialNumber: device.serial || '',\n          deviceType: 'Player',\n          updateSource: 'BSN.CLOUD',\n          'systemInfo.osName': 'BrightSignOS',\n          'systemInfo.osVendor': 'Brightsign',\n          'systemInfo.timeZoneName': settings.timezone || status.timezone || '',\n          bsnmodel: device.model || '',\n          bsnlastSeen: status.lastModifiedDate || '',\n          bsnfw: firmware.version || '',\n          healthStatus: status.health === 'Normal' ? 'OK' : 'Not Connected',\n          ipAddress: ipAddress,\n          'systemInfo.macAddress': firstInterface.mac || ''\n        }\n      }\n    }\n  };\n}\n\nreturn activeDevices.map(mapDevice);"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4048,
+        688
+      ],
+      "id": "a73778ba-29aa-4148-a376-4613b681093f",
+      "name": "Code in JavaScript1"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://leaf.gocanopy.io/events/v2/",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "canopy-auth-req",
+              "value": "=banyan:mood.brightsign.prod:MoodBSN123!"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 100
+            }
+          }
+        }
+      },
+      "id": "30235376-892a-47d0-94d7-b6091eb85ce5",
+      "name": "Publish to Canopy1",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        4720,
+        688
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 15
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        3120,
+        688
+      ],
+      "id": "102b97af-badf-435b-8990-260d8bc87d9b",
+      "name": "Schedule Trigger"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Limit to 10 (TEST)": {
+      "main": [
+        [
+          {
+            "node": "Publish to Canopy1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get BSN Token1": {
+      "main": [
+        [
+          {
+            "node": "Select Network1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Select Network1": {
+      "main": [
+        [
+          {
+            "node": "Get Device Statuses",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Device Statuses": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript1": {
+      "main": [
+        [
+          {
+            "node": "Limit to 10 (TEST)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Get BSN Token1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "a7778dca-f848-4068-9331-c7b665b9eab4",
+  "meta": {
+    "instanceId": "b900673b6e18a2a7c1a4f69d0bb0514864a2438cc86c5bc0cb04590d68823128"
+  },
+  "id": "AalvEge0yzcEBP7S",
+  "tags": []
+}
